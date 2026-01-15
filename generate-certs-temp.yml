@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  generator:
+    image: wazuh/wazuh-certs-generator:0.0.3
+    container_name: wazuh-certs-generator
+    entrypoint: sh
+    command: -c '/usr/local/bin/wazuh-certs-generator.sh -a'
+    volumes:
+      - ./certs:/certificates/out
+    environment:
+      - WAZUH_VERSION=4.14.2

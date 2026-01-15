@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  generator:
+    image: wazuh/wazuh-certs-generator:0.0.3
+    container_name: wazuh-certs-generator
+    entrypoint: >
+      bash -c '
+        cd /certificates &&
+        /usr/local/bin/wazuh-certs-generator.sh \
+          -A \
+          -a \
+          -o /certificates \
+          -n wazuh.indexer,wazuh.manager,wazuh.dashboard,nginx,localhost,127.0.0.1 \
+          -e
+      '
+    volumes:
+      - ./certs:/certificates:z
+
+volumes:
+  certs:

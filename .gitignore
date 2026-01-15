@@ -1,47 +1,37 @@
-# Секреты и сертификаты
-certs/*.key
-certs/*.crt
-certs/*.pem
-nginx_conf/.htpasswd
-wazuh_certs/
-*.key
-*.crt
-*.pem
-
-# Docker volumes и данные
-wazuh-indexer-data/
-wazuh-manager-data/
-wazuh-manager-logs-data/
-wazuh-manager-etc-data/
-
-# Конфиги с секретами
-wazuh.yml
+# Environment
 .env
+.env.*.local
 
-# Логи
-*.log
-logs/
+# Certificates
+certs/
+!certs/.gitkeep
 
-# Временные файлы
-*.tmp
-*.swp
-*.bak
-*~
+# Nginx auth
+nginx_conf/.htpasswd
+
+# Docker
+.docker/
+
+# Data
+wazuh-data/
+volumes/
+
+# OS
 .DS_Store
-passwords.txt
+*.swp
+*.swo
+*~
 
 # IDE
 .vscode/
 .idea/
 *.iml
 
-# Build artifacts
-__pycache__/
-*.pyc
-node_modules/
+# Logs
+*.log
+logs/
 
-# Git
-.git/
+# Backup
+*.bak
+*.backup
 
-# Keep empty directories
-!certs/.gitkeep

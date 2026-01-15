@@ -1,410 +1,411 @@
 #!/bin/bash
 
-# KKS Wazuh SIEM - Automated Setup Script
-# https://github.com/kanabicks/kks-wazuh-siem
+# 🛡️ KKS WAZUH SIEM - Setup Script
+# Инсталляционный скрипт для Wazuh SIEM
+# Версия: 2.0
+# Дата: 2026-01-15
 
 set -e
 
-# Colors for output
+# Цвета для вывода
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
+MAGENTA='\033[0;35m'
 NC='\033[0m' # No Color
 
-# Banner
-echo -e "${BLUE}"
-cat << "EOF"
-╔═══════════════════════════════════════════╗
-║   🛡️  KKS Wazuh SIEM Setup Script        ║
-║   Automated deployment for CTF & SecOps  ║
-╚═══════════════════════════════════════════╝
-EOF
-echo -e "${NC}"
+# Функции логирования
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $1"
+}
 
-# Function to print status messages
-print_status() {
+log_success() {
     echo -e "${GREEN}[✓]${NC} $1"
 }
 
-print_error() {
-    echo -e "${RED}[✗]${NC} $1"
+log_warning() {
+    echo -e "${YELLOW}[WARN]${NC} $1"
 }
 
-print_warning() {
-    echo -e "${YELLOW}[!]${NC} $1"
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
 }
 
-print_info() {
-    echo -e "${BLUE}[i]${NC} $1"
+log_section() {
+    echo ""
+    echo -e "${MAGENTA}=== $1 ===${NC}"
+    echo ""
 }
 
-# 1. System Requirements Check (Non-blocking)
+# Проверка наличия команды
+command_exists() {
+    command -v "$1" >/dev/null 2>&1
+}
+
+# Заголовок
+clear
 echo ""
-print_info "Step 1/7: Checking system requirements..."
-
-# Check RAM (non-blocking)
-TOTAL_RAM=$(free -g 2>/dev/null | awk '/^Mem:/{print $2}' || echo "unknown")
-if [ "$TOTAL_RAM" != "unknown" ]; then
-    if [ "$TOTAL_RAM" -lt 8 ]; then
-        print_warning "RAM: ${TOTAL_RAM}GB detected (8GB+ recommended for stable operation)"
-    else
-        print_status "RAM: ${TOTAL_RAM}GB"
-    fi
-else
-    print_warning "Could not detect RAM. Minimum 8GB recommended."
-fi
-
-# Check CPU (non-blocking)
-CPU_CORES=$(nproc 2>/dev/null || echo "unknown")
-if [ "$CPU_CORES" != "unknown" ]; then
-    if [ "$CPU_CORES" -lt 4 ]; then
-        print_warning "CPU: ${CPU_CORES} cores detected (4+ recommended for stable operation)"
-    else
-        print_status "CPU: ${CPU_CORES} cores"
-    fi
-else
-    print_warning "Could not detect CPU cores. Minimum 4 cores recommended."
-fi
-
-# Check disk space (non-blocking)
-DISK_SPACE=$(df -BG / 2>/dev/null | awk 'NR==2 {print $4}' | sed 's/G//' || echo "unknown")
-if [ "$DISK_SPACE" != "unknown" ]; then
-    if [ "$DISK_SPACE" -lt 50 ]; then
-        print_warning "Disk space: ${DISK_SPACE}GB available (50GB+ recommended)"
-    else
-        print_status "Disk space: ${DISK_SPACE}GB available"
-    fi
-else
-    print_warning "Could not detect disk space. Minimum 50GB recommended."
-fi
-
-# Display requirements summary
-echo ""
-print_info "Minimum recommended requirements:"
-echo "   - RAM: 8GB+"
-echo "   - CPU: 4 cores+"
-echo "   - Disk: 50GB+ free space"
-echo "   - Docker: 20.10+"
-echo "   - Docker Compose: 2.0+"
-print_warning "If your system doesn't meet these requirements, stability issues may occur."
+echo -e "${BLUE}╔═══════════════════════════════════════════════════════════╗${NC}"
+echo -e "${BLUE}║          🛡️  KKS WAZUH SIEM - Setup Script  🛡️          ║${NC}"
+echo -e "${BLUE}║       Wazuh Security Monitoring Platform v4.14.2           ║${NC}"
+echo -e "${BLUE}║          (ИСПРАВЛЕННАЯ ВЕРСИЯ - ПРАВИЛЬНЫЕ ОБРАЗЫ)       ║${NC}"
+echo -e "${BLUE}╚═══════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
-# Check Docker (REQUIRED)
-if ! command -v docker &> /dev/null; then
-    print_error "Docker not found! Install: sudo apt install docker.io"
+# ============================================================================
+# ПРОВЕРКА ЗАВИСИМОСТЕЙ
+# ============================================================================
+
+log_section "Проверка зависимостей"
+
+DEPS_OK=true
+
+# Docker
+if command_exists docker; then
+    DOCKER_VERSION=$(docker --version)
+    log_success "Установлено: $DOCKER_VERSION"
+else
+    log_error "Docker не установлен!"
+    DEPS_OK=false
+fi
+
+# Docker Compose
+if command_exists docker-compose; then
+    DC_VERSION=$(docker-compose --version)
+    log_success "Установлено: $DC_VERSION"
+else
+    log_error "Docker Compose не установлен!"
+    DEPS_OK=false
+fi
+
+# OpenSSL
+if command_exists openssl; then
+    OPENSSL_VERSION=$(openssl version)
+    log_success "Установлено: $OPENSSL_VERSION"
+else
+    log_error "OpenSSL не установлен!"
+    DEPS_OK=false
+fi
+
+# Python3
+if command_exists python3; then
+    PYTHON_VERSION=$(python3 --version)
+    log_success "Установлено: $PYTHON_VERSION"
+else
+    log_warning "Python3 не установлен (опционально)"
+fi
+
+if [ "$DEPS_OK" = false ]; then
+    log_error "Некоторые зависимости отсутствуют. Установите их и повторите попытку."
     exit 1
 fi
-DOCKER_VERSION=$(docker --version 2>/dev/null | awk '{print $3}' | sed 's/,//' || echo "unknown")
-print_status "Docker: ${DOCKER_VERSION}"
 
-# Check Docker Compose (REQUIRED)
-if ! command -v docker &> /dev/null || ! docker compose version &> /dev/null; then
-    print_error "Docker Compose not found! Install: sudo apt install docker-compose-plugin"
+# ============================================================================
+# ПРОВЕРКА СВОБОДНОГО МЕСТА
+# ============================================================================
+
+log_section "Проверка свободного места на диске"
+
+DISK_SPACE=$(df -BG . | awk 'NR==2 {print $4}' | sed 's/G//')
+if [ "$DISK_SPACE" -ge 5 ]; then
+    log_success "Достаточно свободного места (${DISK_SPACE}GB доступно)"
+else
+    log_error "Недостаточно свободного места (требуется 5GB, доступно ${DISK_SPACE}GB)"
     exit 1
 fi
-COMPOSE_VERSION=$(docker compose version 2>/dev/null | awk '{print $4}' | sed 's/,//' || echo "unknown")
-print_status "Docker Compose: ${COMPOSE_VERSION}"
 
-# Check if running as root (ALLOWED)
-if [[ $EUID -eq 0 ]]; then
-    print_warning "Running as root. This is allowed but not recommended for production."
-    RUNNING_AS_ROOT=true
-else
-    RUNNING_AS_ROOT=false
-    
-    # Check if user is in docker group
-    if ! groups | grep -q docker; then
-        print_warning "Current user not in 'docker' group. Adding..."
-        sudo usermod -aG docker $USER
-        print_warning "Please logout and login again, then re-run this script"
-        print_info "Or run: newgrp docker && ./setup.sh"
-        exit 0
-    fi
-fi
+# ============================================================================
+# ПРОВЕРКА ПОРТОВ
+# ============================================================================
 
-# 2. Install additional tools if needed
-echo ""
-print_info "Step 2/7: Installing required tools..."
+log_section "Проверка доступности портов"
 
-MISSING_TOOLS=()
-
-if ! command -v htpasswd &> /dev/null; then
-    MISSING_TOOLS+=("apache2-utils")
-fi
-
-if ! command -v openssl &> /dev/null; then
-    MISSING_TOOLS+=("openssl")
-fi
-
-if ! command -v curl &> /dev/null; then
-    MISSING_TOOLS+=("curl")
-fi
-
-if [ ${#MISSING_TOOLS[@]} -gt 0 ]; then
-    print_info "Installing: ${MISSING_TOOLS[*]}"
-    if [[ $RUNNING_AS_ROOT == true ]]; then
-        apt update -qq
-        apt install -y "${MISSING_TOOLS[@]}"
+check_port() {
+    if ! netstat -tulpn 2>/dev/null | grep -q ":$1 "; then
+        log_success "Порт $1 свободен"
+        return 0
     else
-        sudo apt update -qq
-        sudo apt install -y "${MISSING_TOOLS[@]}"
+        log_error "Порт $1 занят!"
+        return 1
     fi
-    print_status "Tools installed"
-else
-    print_status "All tools already installed"
-fi
-
-# 3. Generate passwords
-echo ""
-print_info "Step 3/7: Generating secure passwords..."
-
-generate_password() {
-    openssl rand -base64 32 | tr -d "=+/" | cut -c1-25
 }
 
-if [ -f .env ]; then
-    print_warning ".env file already exists"
-    read -p "Overwrite? (y/N): " -n 1 -r
+PORTS_OK=true
+for port in 80 443 9200 5601 1514 1515 55000; do
+    if ! check_port $port; then
+        PORTS_OK=false
+    fi
+done
+
+if [ "$PORTS_OK" = false ]; then
+    log_error "Некоторые порты заняты. Освободите их и повторите попытку."
+    exit 1
+fi
+
+# ============================================================================
+# ПРОВЕРКА DOCKER DAEMON
+# ============================================================================
+
+log_section "Проверка Docker daemon"
+
+if docker ps >/dev/null 2>&1; then
+    log_success "Docker daemon запущен"
+else
+    log_error "Docker daemon не запущен!"
+    exit 1
+fi
+
+# ============================================================================
+# ГЕНЕРАЦИЯ .env ФАЙЛА
+# ============================================================================
+
+log_section "Генерация файла .env"
+
+if [ -f ".env" ]; then
+    log_warning ".env файл уже существует"
+    read -p "Перезаписать существующий файл? (y/n) " -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        print_info "Using existing .env file"
+        log_warning ".env файл сохранен"
     else
-        rm .env
+        # Генерируем пароли
+        ADMIN_PASS=$(openssl rand -base64 12)
+        INDEXER_PASS=$(openssl rand -base64 12)
+        MANAGER_PASS=$(openssl rand -base64 12)
+        
+        cat > .env << EOF
+# Wazuh Configuration
+WAZUH_VERSION=4.14.2
+CERTS_GENERATOR_VERSION=0.0.3
+NGINX_USER=admin
+
+# Indexer Configuration
+INDEXER_JAVA_OPTS=-Xms512m -Xmx512m
+INDEXER_PASSWORD=$INDEXER_PASS
+
+# Manager Configuration
+MANAGER_MEMORY=512m
+MANAGER_PASSWORD=$MANAGER_PASS
+
+# Dashboard Configuration
+DASHBOARD_MEMORY=512m
+WAZUH_ADMIN_PASSWORD=$ADMIN_PASS
+
+# Nginx Configuration
+NGINX_CONF_DIR=./nginx_conf
+NGINX_VHOST=nginx.conf
+NGINX_SSL_DIR=certs
+
+# Logging
+LOG_LEVEL=info
+
+# Backup (optional)
+BACKUP_ENABLED=false
+
+# SMTP (optional for notifications)
+SMTP_SERVER=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+EOF
+        
+        log_success ".env файл создан"
+        log_warning "СОХРАНИТЕ ЭТИ ПАРОЛИ В БЕЗОПАСНОМ МЕСТЕ:"
+        echo "  Admin пароль: $ADMIN_PASS"
+        echo "  Indexer пароль: $INDEXER_PASS"
+        echo "  Manager пароль: $MANAGER_PASS"
+        
+        chmod 600 .env
+        log_success "Права доступа установлены (600)"
     fi
+else
+    # Генерируем пароли
+    ADMIN_PASS=$(openssl rand -base64 12)
+    INDEXER_PASS=$(openssl rand -base64 12)
+    MANAGER_PASS=$(openssl rand -base64 12)
+    
+    cat > .env << EOF
+# Wazuh Configuration
+WAZUH_VERSION=4.14.2
+CERTS_GENERATOR_VERSION=0.0.3
+NGINX_USER=admin
+
+# Indexer Configuration
+INDEXER_JAVA_OPTS=-Xms512m -Xmx512m
+INDEXER_PASSWORD=$INDEXER_PASS
+
+# Manager Configuration
+MANAGER_MEMORY=512m
+MANAGER_PASSWORD=$MANAGER_PASS
+
+# Dashboard Configuration
+DASHBOARD_MEMORY=512m
+WAZUH_ADMIN_PASSWORD=$ADMIN_PASS
+
+# Nginx Configuration
+NGINX_CONF_DIR=./nginx_conf
+NGINX_VHOST=nginx.conf
+NGINX_SSL_DIR=certs
+
+# Logging
+LOG_LEVEL=info
+
+# Backup (optional)
+BACKUP_ENABLED=false
+
+# SMTP (optional for notifications)
+SMTP_SERVER=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+EOF
+    
+    log_success ".env файл создан"
+    log_warning "СОХРАНИТЕ ЭТИ ПАРОЛИ В БЕЗОПАСНОМ МЕСТЕ:"
+    echo "  Admin пароль: $ADMIN_PASS"
+    echo "  Indexer пароль: $INDEXER_PASS"
+    echo "  Manager пароль: $MANAGER_PASS"
+    
+    chmod 600 .env
+    log_success "Права доступа установлены (600)"
 fi
 
-if [ ! -f .env ]; then
-    if [ ! -f .env.example ]; then
-        print_error ".env.example not found! Please clone the repository properly."
+# ============================================================================
+# ИНИЦИАЛИЗАЦИЯ ДИРЕКТОРИЙ
+# ============================================================================
+
+log_section "Инициализация директорий"
+
+DIRS=("certs" "wazuh-data" "nginx_conf" "logstash")
+for dir in "${DIRS[@]}"; do
+    if [ ! -d "$dir" ]; then
+        mkdir -p "$dir"
+        log_success "Создана директория: $dir"
+    else
+        log_warning "Директория уже существует: $dir"
+    fi
+done
+
+# ============================================================================
+# ЗАГРУЗКА DOCKER ОБРАЗОВ
+# ============================================================================
+
+log_section "Загрузка Docker образов"
+
+read -p "Загрузить Docker образы? (y/n) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    log_warning "Загрузка образов пропущена"
+else
+    log_section "Загрузка Docker образов"
+    
+    IMAGES=(
+        "wazuh/wazuh-indexer:4.14.2"
+        "wazuh/wazuh-manager:4.14.2"
+        "wazuh/wazuh-dashboard:4.14.2"
+        "wazuh/wazuh-agent:4.14.2"
+        "wazuh/wazuh-certs-generator:0.0.3"
+        "nginx:latest"
+    )
+    
+    for image in "${IMAGES[@]}"; do
+        log_info "Загрузка: $image"
+        if docker pull "$image"; then
+            log_success "Успешно: $image"
+        else
+            log_error "Ошибка загрузки: $image"
+            exit 1
+        fi
+    done
+    
+    log_success "Загрузка образов завершена"
+fi
+
+# ============================================================================
+# ГЕНЕРАЦИЯ SSL СЕРТИФИКАТОВ
+# ============================================================================
+
+log_section "Генерация SSL сертификатов"
+
+read -p "Сгенерировать SSL сертификаты? (y/n) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    log_warning "Генерация сертификатов пропущена"
+    
+    if [ ! -f "certs/root-ca.pem" ]; then
+        log_error "ВНИМАНИЕ: Сертификаты не найдены и не были сгенерированы!"
+        log_info "Запустите: ./generate-certs.sh"
         exit 1
     fi
-    
-    cp .env.example .env
-    
-    WAZUH_ADMIN_PASS=$(generate_password)
-    INDEXER_PASS=$(generate_password)
-    DASHBOARD_PASS=$(generate_password)
-    API_PASS=$(generate_password)
-    
-    sed -i "s/WAZUH_ADMIN_PASSWORD=.*/WAZUH_ADMIN_PASSWORD=${WAZUH_ADMIN_PASS}/" .env
-    sed -i "s/INDEXER_PASSWORD=.*/INDEXER_PASSWORD=${INDEXER_PASS}/" .env
-    sed -i "s/DASHBOARD_PASSWORD=.*/DASHBOARD_PASSWORD=${DASHBOARD_PASS}/" .env
-    sed -i "s/API_PASSWORD=.*/API_PASSWORD=${API_PASS}/" .env
-    
-    print_status "Passwords generated and saved to .env"
 else
-    print_status "Using existing .env configuration"
-fi
-
-# 4. Generate Nginx credentials
-echo ""
-print_info "Step 4/7: Configuring Nginx authentication..."
-
-# Create nginx_conf directory if it doesn't exist
-if [ ! -d nginx_conf ]; then
-    print_warning "nginx_conf directory not found. Creating..."
-    mkdir -p nginx_conf
-fi
-
-if [ -f nginx_conf/.htpasswd ]; then
-    print_warning "nginx_conf/.htpasswd already exists"
-    read -p "Overwrite? (y/N): " -n 1 -r
-    echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        rm nginx_conf/.htpasswd
+    if [ ! -x "generate-certs.sh" ]; then
+        log_warning "generate-certs.sh не исполняемый, попытка сделать его исполняемым..."
+        chmod +x generate-certs.sh
     fi
-fi
-
-if [ ! -f nginx_conf/.htpasswd ]; then
-    echo ""
-    print_info "Create Nginx Basic Auth credentials for web access"
-    read -p "Username [admin]: " NGINX_USER
-    NGINX_USER=${NGINX_USER:-admin}
     
-    htpasswd -c nginx_conf/.htpasswd "$NGINX_USER"
-    
-    # Update .env
-    sed -i "s/NGINX_USER=.*/NGINX_USER=${NGINX_USER}/" .env
-    
-    print_status "Nginx credentials created"
-else
-    print_status "Using existing Nginx credentials"
-fi
-
-# 5. Generate SSL Certificates
-echo ""
-print_info "Step 5/7: Generating SSL certificates..."
-
-if [ -d certs ] && [ "$(ls -A certs 2>/dev/null | grep -v '.gitkeep')" ]; then
-    print_warning "Certificates directory already exists with files"
-    read -p "Regenerate certificates? (y/N): " -n 1 -r
-    echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        find certs -type f ! -name '.gitkeep' -delete
+    if [ -f "generate-certs.sh" ]; then
+        log_info "Запуск ./generate-certs.sh..."
+        if ./generate-certs.sh; then
+            log_success "Генерация сертификатов завершена"
+        else
+            log_error "Ошибка при генерации сертификатов"
+            exit 1
+        fi
     else
-        print_status "Using existing certificates"
+        log_error "generate-certs.sh не найден!"
+        exit 1
     fi
 fi
 
-# Check if we need to generate certificates
-NEEDS_CERTS=false
-if [ ! -d certs ]; then
-    NEEDS_CERTS=true
-elif [ -z "$(ls -A certs 2>/dev/null | grep -v '.gitkeep')" ]; then
-    NEEDS_CERTS=true
+# ============================================================================
+# ФИНАЛЬНАЯ ПРОВЕРКА
+# ============================================================================
+
+log_section "Финальная проверка"
+
+# Проверка Docker образов
+log_info "Проверка загруженных Docker образов..."
+if docker images | grep -q "wazuh/wazuh-indexer.*4.14.2"; then
+    log_success "Образы Wazuh найдены"
+else
+    log_warning "Образы Wazuh не найдены"
 fi
 
-if [ "$NEEDS_CERTS" = true ]; then
-    mkdir -p certs
-    cd certs
-    
-    print_info "Generating Root CA..."
-    openssl genrsa -out root-ca-key.pem 2048 2>/dev/null
-    openssl req -new -x509 -sha256 -key root-ca-key.pem -subj "/C=RU/ST=Moscow/L=Moscow/O=KKS/OU=Security/CN=KKS-Root-CA" -out root-ca.pem -days 730 2>/dev/null
-    
-    print_info "Generating Admin certificate..."
-    openssl genrsa -out admin-key-temp.pem 2048 2>/dev/null
-    openssl pkcs8 -inform PEM -outform PEM -in admin-key-temp.pem -topk8 -nocrypt -v1 PBE-SHA1-3DES -out admin-key.pem 2>/dev/null
-    openssl req -new -key admin-key.pem -subj "/C=RU/ST=Moscow/L=Moscow/O=KKS/OU=Security/CN=admin" -out admin.csr 2>/dev/null
-    openssl x509 -req -in admin.csr -CA root-ca.pem -CAkey root-ca-key.pem -CAcreateserial -sha256 -out admin.pem -days 730 2>/dev/null
-    
-    print_info "Generating Indexer certificate..."
-    openssl genrsa -out wazuh.indexer-key-temp.pem 2048 2>/dev/null
-    openssl pkcs8 -inform PEM -outform PEM -in wazuh.indexer-key-temp.pem -topk8 -nocrypt -v1 PBE-SHA1-3DES -out wazuh.indexer-key.pem 2>/dev/null
-    openssl req -new -key wazuh.indexer-key.pem -subj "/C=RU/ST=Moscow/L=Moscow/O=KKS/OU=Security/CN=wazuh.indexer" -out wazuh.indexer.csr 2>/dev/null
-    echo "subjectAltName=DNS:wazuh.indexer,IP:172.18.0.3" > wazuh.indexer.ext
-    openssl x509 -req -in wazuh.indexer.csr -CA root-ca.pem -CAkey root-ca-key.pem -CAcreateserial -sha256 -out wazuh.indexer.pem -days 730 -extfile wazuh.indexer.ext 2>/dev/null
-    
-    print_info "Generating Manager certificate..."
-    openssl genrsa -out wazuh.manager-key-temp.pem 2048 2>/dev/null
-    openssl pkcs8 -inform PEM -outform PEM -in wazuh.manager-key-temp.pem -topk8 -nocrypt -v1 PBE-SHA1-3DES -out wazuh.manager-key.pem 2>/dev/null
-    openssl req -new -key wazuh.manager-key.pem -subj "/C=RU/ST=Moscow/L=Moscow/O=KKS/OU=Security/CN=wazuh.manager" -out wazuh.manager.csr 2>/dev/null
-    openssl x509 -req -in wazuh.manager.csr -CA root-ca.pem -CAkey root-ca-key.pem -CAcreateserial -sha256 -out wazuh.manager.pem -days 730 2>/dev/null
-    
-    print_info "Generating Dashboard certificate..."
-    openssl genrsa -out wazuh.dashboard-key-temp.pem 2048 2>/dev/null
-    openssl pkcs8 -inform PEM -outform PEM -in wazuh.dashboard-key-temp.pem -topk8 -nocrypt -v1 PBE-SHA1-3DES -out wazuh.dashboard-key.pem 2>/dev/null
-    openssl req -new -key wazuh.dashboard-key.pem -subj "/C=RU/ST=Moscow/L=Moscow/O=KKS/OU=Security/CN=wazuh.dashboard" -out wazuh.dashboard.csr 2>/dev/null
-    openssl x509 -req -in wazuh.dashboard.csr -CA root-ca.pem -CAkey root-ca-key.pem -CAcreateserial -sha256 -out wazuh.dashboard.pem -days 730 2>/dev/null
-    
-    # Cleanup temporary files
-    rm -f *.csr *.srl *-temp.pem *.ext
-    
-    # Create symlinks for Nginx (uses wazuh.dashboard certs)
-    print_info "Creating symlinks for Nginx..."
-    ln -sf wazuh.dashboard.pem nginx.crt
-    ln -sf wazuh.dashboard-key.pem nginx.key
-    
-    cd ..
-    print_status "SSL certificates generated in ./certs/"
-fi
-
-# 6. Start Docker Compose
-echo ""
-print_info "Step 6/7: Starting Wazuh SIEM stack..."
-
-# Check if docker-compose.yml exists
-if [ ! -f docker-compose.yml ]; then
-    print_error "docker-compose.yml not found! Please clone the repository properly."
+# Проверка сертификатов
+log_info "Проверка SSL сертификатов..."
+if [ -f "certs/root-ca.pem" ]; then
+    log_success "SSL сертификаты найдены"
+else
+    log_error "SSL сертификаты не найдены!"
     exit 1
 fi
 
-# Pull images first
-print_info "Pulling Docker images (this may take a few minutes)..."
-docker compose pull
-
-# Start services
-print_info "Starting containers..."
-docker compose up -d
-
-print_status "Containers started"
-
-# 7. Health check
-echo ""
-print_info "Step 7/7: Waiting for services to initialize..."
-
-print_info "This may take 2-3 minutes. Please wait..."
-echo ""
-
-# Wait for indexer
-INDEXER_READY=false
-print_info "Waiting for Wazuh Indexer to start..."
-for i in {1..60}; do
-    if docker compose logs wazuh.indexer 2>/dev/null | grep -q "started"; then
-        INDEXER_READY=true
-        break
-    fi
-    sleep 3
-    echo -n "."
-done
-echo ""
-
-if [ "$INDEXER_READY" = true ]; then
-    print_status "Wazuh Indexer is ready"
-else
-    print_warning "Wazuh Indexer is still initializing (check logs with: docker compose logs wazuh.indexer)"
-fi
-
-# Wait for manager
-sleep 10
-if docker compose ps wazuh.manager 2>/dev/null | grep -q "Up"; then
-    print_status "Wazuh Manager is running"
-else
-    print_warning "Wazuh Manager may still be starting (check logs with: docker compose logs wazuh.manager)"
-fi
-
-# Final status check
-echo ""
-print_info "Checking service status..."
-docker compose ps
-
-# 8. Success message
-echo ""
-echo -e "${GREEN}"
-cat << "EOF"
-╔═══════════════════════════════════════════════════╗
-║         ✅ Wazuh SIEM Setup Complete!             ║
-╚═══════════════════════════════════════════════════╝
-EOF
-echo -e "${NC}"
-
-# Get credentials
-DASHBOARD_PASS=$(grep DASHBOARD_PASSWORD .env 2>/dev/null | cut -d '=' -f2 || echo "<check .env file>")
-NGINX_USER=$(grep NGINX_USER .env 2>/dev/null | cut -d '=' -f2 || echo "admin")
+# ============================================================================
+# ФИНАЛЬНОЕ СООБЩЕНИЕ
+# ============================================================================
 
 echo ""
-print_status "Access Information:"
+echo -e "${GREEN}╔═══════════════════════════════════════════════════════════╗${NC}"
+echo -e "${GREEN}║     ✅ Setup завершен успешно!                           ║${NC}"
+echo -e "${GREEN}╚═══════════════════════════════════════════════════════════╝${NC}"
 echo ""
-echo -e "${BLUE}🌐 Wazuh Dashboard:${NC}"
-echo "   URL:      https://localhost:443"
-echo "   Username: ${NGINX_USER}"
-echo "   Password: <your htpasswd password>"
+log_info "Следующие шаги:"
 echo ""
-echo -e "${BLUE}🔐 Dashboard Login (after basic auth):${NC}"
-echo "   Username: admin"
-echo "   Password: ${DASHBOARD_PASS}"
+echo "  1. Запустить контейнеры:"
+echo "     docker-compose up -d"
 echo ""
-echo -e "${BLUE}📊 OpenSearch API:${NC}"
-echo "   URL: http://localhost:9200"
+echo "  2. Проверить статус:"
+echo "     docker-compose ps"
 echo ""
-echo -e "${BLUE}🔍 Wazuh API:${NC}"
-echo "   URL: https://localhost:55000"
+echo "  3. Смотреть логи:"
+echo "     docker-compose logs -f"
 echo ""
-
-print_info "Useful commands:"
-echo "   docker compose logs -f             # View all logs"
-echo "   docker compose ps                  # Check status"
-echo "   docker compose restart wazuh.manager  # Restart service"
-echo "   docker compose down                # Stop all services"
+echo "  4. Открыть Dashboard:"
+echo "     https://localhost"
 echo ""
-
-print_warning "Services may take 2-3 minutes to fully initialize"
-print_info "Monitor logs: docker compose logs -f wazuh.manager"
+echo "     Логин: admin"
+echo "     Пароль: проверьте .env (WAZUH_ADMIN_PASSWORD)"
 echo ""
-
-if [[ $RUNNING_AS_ROOT == true ]]; then
-    print_warning "You are running as root. For production, consider running as a non-root user."
-fi
-
-echo -e "${GREEN}🎉 Happy hunting!${NC}"
+echo -e "${YELLOW}⚠️  СОХРАНИТЕ ПАРОЛИ ИЗ .env В БЕЗОПАСНОМ МЕСТЕ!${NC}"
+echo ""
